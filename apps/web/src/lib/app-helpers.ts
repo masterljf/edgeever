@@ -7,7 +7,7 @@ import * as React from "react";
 import type { TFunction } from "i18next";
 
 export type Pane = "notebooks" | "memos" | "editor";
-export type MemoView = "notebook" | "trash";
+export type MemoView = "notebook" | "trash" | "shared";
 export type { MemoFilterMode, MemoSortMode } from "@edgeever/client";
 export type NotebookSortMode = "custom" | "name-asc" | "memo-count-desc" | "updated-desc";
 export type EditorContentAlignment = "start" | "center";
@@ -27,6 +27,7 @@ export type ShortcutAction =
   | "toggleEditorMode"
   | "toggleOutline"
   | "toggleSidebar"
+  | "toggleMenuBar"
   | "focusTitle"
   | "focusBody";
 export type ShortcutBinding = {
@@ -156,6 +157,7 @@ export const EDITOR_TOOLBAR_EXPANDED_STORAGE_KEY = "edgeever.editorToolbarExpand
 export const EDITOR_PHONE_PREVIEW_STORAGE_KEY = "edgeever.editor.phonePreviewOpen";
 export const EDITOR_PHONE_PREVIEW_FOLLOW_STORAGE_KEY = "edgeever.editor.phonePreviewFollow";
 export const MEMO_LIST_DENSITY_STORAGE_KEY = "edgeever.memoListDensity";
+const COMPACT_MEMO_DESCRIPTION_STORAGE_KEY = "edgeever.showCompactMemoDescription";
 export const MEMO_LIST_WIDTH_STORAGE_KEY = "edgeever.memoListWidth";
 export const MEMO_SORT_STORAGE_KEY = "edgeever.memoSort";
 export const NOTEBOOK_SORT_STORAGE_KEY = "edgeever.notebookSort";
@@ -176,12 +178,21 @@ export const NOTEBOOK_DRAG_MIME = "application/x-edgeever-notebook";
 
 export const getMemoSortOptions = (t: TFunction): Array<{ value: MemoSortMode; label: string }> => [
   { value: "updated-desc", label: t("options.memoSort.updatedDesc") },
+  { value: "updated-asc", label: t("options.memoSort.updatedAsc") },
   { value: "created-desc", label: t("options.memoSort.createdDesc") },
+  { value: "created-asc", label: t("options.memoSort.createdAsc") },
   { value: "title-asc", label: t("options.memoSort.titleAsc") },
   { value: "title-desc", label: t("options.memoSort.titleDesc") },
 ];
 
-const MEMO_SORT_VALUES: MemoSortMode[] = ["updated-desc", "created-desc", "title-asc", "title-desc"];
+const MEMO_SORT_VALUES: MemoSortMode[] = [
+  "updated-desc",
+  "updated-asc",
+  "created-desc",
+  "created-asc",
+  "title-asc",
+  "title-desc",
+];
 const NOTEBOOK_SORT_VALUES: NotebookSortMode[] = ["custom", "name-asc", "memo-count-desc", "updated-desc"];
 
 export const getNotebookSortOptions = (t: TFunction): Array<{ value: NotebookSortMode; label: string }> => [
@@ -199,25 +210,30 @@ export const getMemoFilterOptions = (t: TFunction): Array<{ value: MemoFilterMod
 ];
 
 export const getShortcutActionOptions = (
-  t: TFunction
-): Array<{ value: ShortcutAction; label: string }> => [
-  { value: "createMemo", label: t("shortcuts.actions.createMemo.label") },
-  { value: "createNotebook", label: t("shortcuts.actions.createNotebook.label") },
-  { value: "focusSearch", label: t("shortcuts.actions.focusSearch.label") },
-  { value: "focusGlobalSearch", label: t("shortcuts.actions.focusGlobalSearch.label") },
-  { value: "focusReplace", label: t("shortcuts.actions.focusReplace.label") },
-  { value: "openQuickSwitcher", label: t("shortcuts.actions.openQuickSwitcher.label") },
-  { value: "openPreviousMemo", label: t("shortcuts.actions.openPreviousMemo.label") },
-  { value: "openNextMemo", label: t("shortcuts.actions.openNextMemo.label") },
-  { value: "openAiAssistant", label: t("shortcuts.actions.openAiAssistant.label") },
-  { value: "saveAndSync", label: t("shortcuts.actions.saveAndSync.label") },
-  { value: "toggleReadingProtection", label: t("shortcuts.actions.toggleReadingProtection.label") },
-  { value: "toggleEditorMode", label: t("shortcuts.actions.toggleEditorMode.label") },
-  { value: "toggleOutline", label: t("shortcuts.actions.toggleOutline.label") },
-  { value: "toggleSidebar", label: t("shortcuts.actions.toggleSidebar.label") },
-  { value: "focusTitle", label: t("shortcuts.actions.focusTitle.label") },
-  { value: "focusBody", label: t("shortcuts.actions.focusBody.label") },
-];
+  t: TFunction,
+  options?: { includeMenuBar?: boolean },
+): Array<{ value: ShortcutAction; label: string }> => {
+  const items: Array<{ value: ShortcutAction; label: string }> = [
+    { value: "createMemo", label: t("shortcuts.actions.createMemo.label") },
+    { value: "createNotebook", label: t("shortcuts.actions.createNotebook.label") },
+    { value: "focusSearch", label: t("shortcuts.actions.focusSearch.label") },
+    { value: "focusGlobalSearch", label: t("shortcuts.actions.focusGlobalSearch.label") },
+    { value: "focusReplace", label: t("shortcuts.actions.focusReplace.label") },
+    { value: "openQuickSwitcher", label: t("shortcuts.actions.openQuickSwitcher.label") },
+    { value: "openPreviousMemo", label: t("shortcuts.actions.openPreviousMemo.label") },
+    { value: "openNextMemo", label: t("shortcuts.actions.openNextMemo.label") },
+    { value: "openAiAssistant", label: t("shortcuts.actions.openAiAssistant.label") },
+    { value: "saveAndSync", label: t("shortcuts.actions.saveAndSync.label") },
+    { value: "toggleReadingProtection", label: t("shortcuts.actions.toggleReadingProtection.label") },
+    { value: "toggleEditorMode", label: t("shortcuts.actions.toggleEditorMode.label") },
+    { value: "toggleOutline", label: t("shortcuts.actions.toggleOutline.label") },
+    { value: "toggleSidebar", label: t("shortcuts.actions.toggleSidebar.label") },
+    { value: "toggleMenuBar", label: t("shortcuts.actions.toggleMenuBar.label") },
+    { value: "focusTitle", label: t("shortcuts.actions.focusTitle.label") },
+    { value: "focusBody", label: t("shortcuts.actions.focusBody.label") },
+  ];
+  return options?.includeMenuBar === false ? items.filter((item) => item.value !== "toggleMenuBar") : items;
+};
 
 export const DEFAULT_SHORTCUT_SETTINGS: ShortcutSettings = {
   createMemo: { key: "n", ctrlOrMeta: true, shift: false, alt: false },
@@ -234,6 +250,7 @@ export const DEFAULT_SHORTCUT_SETTINGS: ShortcutSettings = {
   toggleEditorMode: { key: "/", ctrlOrMeta: true, shift: false, alt: false },
   toggleOutline: { key: "1", ctrlOrMeta: true, shift: true, alt: false },
   toggleSidebar: { key: "\\", ctrlOrMeta: true, shift: false, alt: false },
+  toggleMenuBar: { key: "0", ctrlOrMeta: false, ctrl: false, meta: false, shift: false, alt: true },
   focusTitle: { key: "t", ctrlOrMeta: true, shift: false, alt: true },
   focusBody: { key: "b", ctrlOrMeta: true, shift: false, alt: true },
 };
@@ -273,6 +290,7 @@ const SHORTCUT_ACTION_VALUES: ShortcutAction[] = [
   "toggleEditorMode",
   "toggleOutline",
   "toggleSidebar",
+  "toggleMenuBar",
   "focusTitle",
   "focusBody",
 ];
@@ -494,6 +512,22 @@ export const writeMemoListDensityPreference = (density: MemoListDensity) => {
     window.localStorage.setItem(MEMO_LIST_DENSITY_STORAGE_KEY, density);
   } catch {
     // Local storage can be unavailable in private or restricted browser contexts.
+  }
+};
+
+export const readCompactMemoDescriptionPreference = () => {
+  try {
+    return window.localStorage.getItem(COMPACT_MEMO_DESCRIPTION_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+};
+
+export const writeCompactMemoDescriptionPreference = (show: boolean) => {
+  try {
+    window.localStorage.setItem(COMPACT_MEMO_DESCRIPTION_STORAGE_KEY, String(show));
+  } catch {
+    // The list can still apply the preference for the current session.
   }
 };
 
@@ -783,6 +817,7 @@ export const getShortcutActionForEvent = (
   event: ShortcutKeyEvent,
   settings: ShortcutSettings,
   platform = readShortcutPlatform(),
+  options?: { includeMenuBar?: boolean },
 ): ShortcutAction | null => {
   const eventBinding = shortcutBindingFromKeyboardEvent(event, platform);
 
@@ -791,8 +826,10 @@ export const getShortcutActionForEvent = (
   }
 
   return SHORTCUT_ACTION_VALUES.find((action) =>
-    shortcutBindingsEqual(settings[action], eventBinding, platform) ||
-    (SHORTCUT_ALIASES[action] ?? []).some((binding) => shortcutBindingsEqual(binding, eventBinding, platform))
+    (action !== "toggleMenuBar" || options?.includeMenuBar === true) && (
+      shortcutBindingsEqual(settings[action], eventBinding, platform) ||
+      (SHORTCUT_ALIASES[action] ?? []).some((binding) => shortcutBindingsEqual(binding, eventBinding, platform))
+    )
   ) ?? null;
 };
 
@@ -860,6 +897,14 @@ export const sortMemos = (memos: MemoSummary[], sortMode: MemoSortMode, prioriti
 
     if (sortMode === "created-desc") {
       return compareDateDesc(first.createdAt, second.createdAt);
+    }
+
+    if (sortMode === "created-asc") {
+      return compareDateDesc(second.createdAt, first.createdAt);
+    }
+
+    if (sortMode === "updated-asc") {
+      return compareDateDesc(second.updatedAt, first.updatedAt);
     }
 
     return compareDateDesc(first.updatedAt, second.updatedAt);

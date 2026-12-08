@@ -1,26 +1,41 @@
 {
-  "version": "2.35.0",
+  "version": "2.46.0",
   "changes": {
     "en-US": [
-      "Multidimensional tables now support row-level sync and chunked ZIP backups on D1 and Docker. Self-hosted servers migrate existing tables in the background. After migration, use a server version that supports shared records if you need to roll back. See #900.",
-      "Pinned notes stay at the top of the note list in every sort order.",
-      "On macOS, EdgeEver explains how to enable WeChat sharing when EdgeEver is missing from the share menu.",
-      "iOS dark mode now uses neutral colors across the app and editor.",
-      "The Web login and settings pages now link to the creator’s X profile."
+      "Auto-hide the desktop window menu bar by default on Windows and Linux with a setting to keep it visible, a configurable toggle shortcut (default Alt+0), and automatic hiding when the window loses focus.",
+      "Route desktop plugin AI generation requests to the selected local ACP agent, with updated settings hints and plugin documentation.",
+      "Allow instance owners to permanently delete member accounts in User Management with cascading cleanup of their personal workspace data, shares, and attachments.",
+      "Added a quick 'Import notes' entry to the sidebar create menu for faster access.",
+      "Fixed editor layout blocking and renderer freezes when opening notes containing large Markdown tables. Thanks to @sivdead (#1005).",
+      "Fixed low body text and chrome contrast in the mobile Web editor under dark mode.",
+      "Fixed the collapsed note outline rail hit area overlapping code block action buttons.",
+      "Fixed Windows and Linux desktop app and tray icons appearing undersized due to inherited macOS icon padding.",
+      "Polished the external connectors settings UI and added missing edit localization strings.",
+      "Restricted public sharing, public notebooks, and table form publishing in demo mode, and clarified the footer notice on self-hosted public share pages."
     ],
     "zh-CN": [
-      "多维表格在 D1 和 Docker 上支持按记录同步和分块 ZIP 备份。自托管服务升级后会在后台迁移现有表格。迁移完成后若需回滚，请使用支持共享记录的服务版本。详见 #900。",
-      "置顶笔记在所有排序方式下都显示在笔记列表顶部。",
-      "在 macOS 上，如果微信分享菜单里找不到 EdgeEver，应用会提示如何启用分享扩展。",
-      "iOS 深色模式在应用和编辑器中统一使用中性色。",
-      "Web 登录和设置页面新增开发者的 X 主页链接。"
+      "Windows 和 Linux 桌面端默认自动隐藏窗口菜单栏，支持在设置中切换常驻显示，并通过可配置快捷键（默认 Alt + 0）切换菜单栏显示并在失焦时自动收起。",
+      "桌面端插件调用 AI 生成能力时支持直接路由至当前选中的本地 ACP Agent，并在设置提示与插件文档中补充相关说明。",
+      "成员管理支持实例管理员（Owner）永久删除普通成员账号，并自动级联清理其个人工作区数据、分享关系及关联附件。",
+      "侧栏「新建」菜单新增「导入笔记」快捷入口，方便从常用位置直接导入外部笔记。",
+      "修复打开含大型 Markdown 表格的笔记时编辑器排版阻塞导致渲染进程无响应的问题。感谢 @sivdead（#1005）。",
+      "修复移动端 Web 编辑器在深色模式下正文文字与界面控件对比度过低、难以阅读的问题。",
+      "修复收起状态下笔记大纲导轨热区覆盖代码块操作按钮的问题。",
+      "修复 Windows 和 Linux 桌面端应用图标与托盘图标沿用 macOS 留白边距导致显示偏小的问题。",
+      "优化设置页外部连接器管理界面交互细节，并补齐编辑相关的多语言文案。",
+      "限制公开 Demo 模式下的外链分享、公开笔记本与表格表单发布，并明确自托管公开分享页面的页脚说明。"
     ],
     "ja": [
-      "D1 と Docker で多次元テーブルのレコード単位の同期と分割 ZIP バックアップに対応しました。セルフホスト版のアップグレード後、既存のテーブルはバックグラウンドで移行されます。移行後にロールバックする場合は、共有レコード対応のサーバーバージョンを使用してください。",
-      "どの並べ替え方法でも、ピン留めしたノートが一覧の先頭に表示されるようになりました。",
-      "macOS の WeChat の共有メニューに EdgeEver が表示されないとき、共有拡張機能の有効化手順を案内します。",
-      "iOS のダークモードで、アプリとエディターにニュートラルな配色を採用しました。",
-      "Web 版のログイン画面と設定画面に開発者の X プロフィールへのリンクを追加しました。"
+      "Windows・Linux デスクトップ版でウィンドウのメニューバーを既定で自動非表示にし、常時表示の設定やカスタムショートカット（既定 Alt+0）での表示切り替え、フォーカス解除時の自動非表示に対応しました。",
+      "デスクトップ版プラグインの AI 生成リクエストを選択中のローカル ACP エージェントへルーティングできるようにし、設定ヒントとプラグイン開発ドキュメントを更新しました。",
+      "メンバー管理でオーナーが一般メンバーアカウントを完全に削除できるようになり、個人ワークスペースのデータ・共有設定・添付ファイルも自動削除されます。",
+      "サイドバーの新規作成メニューに「ノートをインポート」のショートカットを追加しました。",
+      "大規模な Markdown テーブルを含むノートを開いた際にレイアウト計算がブロックされレンダラーが応答しなくなる問題を修正しました。@sivdead（#1005）に感謝します。",
+      "モバイル Web エディターのダークモードで本文テキストや UI コントロールのコントラストが低く読みにくい問題を修正しました。",
+      "折りたたみ時のアウトラインバーの当たり判定がコードブロックの操作ボタンと重なる問題を修正しました。",
+      "Windows・Linux デスクトップ版のアプリおよびトレイアイコンに macOS 用の余白が適用され小さく表示されていた問題を修正しました。",
+      "設定画面の外部コネクター管理 UI を改善し、編集関連の不足していた多言語文言を追加しました。",
+      "デモモードでの公開共有・公開ノートブック・テーブルフォーム公開を制限し、セルフホスト公開ページのフッター表記を明確化しました。"
     ]
   }
 }

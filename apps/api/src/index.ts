@@ -62,7 +62,6 @@ import { PUBLIC_PAGE_HEADERS } from "@edgeever/shared/public-page-headers";
 import { INSTANCE_BUILD_ID } from "./instance-build";
 import { resolveDeploymentVersionCreatedAt, resolveImageBuildMetadata, resolveInstanceDeploymentMetadata } from "./instance-deployment";
 import type {
-  DatabaseAdapter,
   PreparedStatementAdapter,
 } from "./storage-contract";
 import type { AppContext, AppEnv, AuthContext, Bindings, WorkerBindings } from "./api-context";
@@ -76,8 +75,10 @@ import {
   unauthorized,
 } from "./http-errors";
 import { audit } from "./audit";
-import { clampNumber, createId, isoNow } from "./entity-utils";
+import { clampNumber, isoNow } from "./entity-utils";
+import { acquireMaintenanceLease } from "./maintenance-lease";
 import {
+  backfillSearchDocumentsBatch,
   upsertMemoSearchDocumentStatement,
 } from "./memo-search-index";
 import {
@@ -98,6 +99,7 @@ import { registerPublicPublishImageRoutes, registerPublishImageRoutes } from "./
 import {
   abortResourceUpload,
   completeResourceUpload,
+  getResourceUploadStatus,
   initiateResourceRestoreUpload,
   initiateResourceUpload,
   uploadResourcePart,
@@ -108,6 +110,7 @@ import { registerSyncRoutes } from "./sync-routes";
 import { registerSharedTableRoutes } from "./shared-table-routes";
 import { registerMemoRoutes } from "./memo-routes";
 import { registerScheduledTaskRoutes } from "./scheduled-task-routes";
+import { registerConnectorRoutes } from "./connector-routes";
 import { registerWorkspaceExtensionRoutes } from "./workspace-extension-routes";
 import { registerBackupRoutes } from "./backup-routes";
 import { registerMcpRoutes } from "./mcp-routes";
@@ -138,6 +141,7 @@ import { registerNotebookShareRoutes, registerPublicNotebookShareRoutes } from "
 import { isNotebookSitePagePath, renderNotebookSitePage } from "./notebook-site-page";
 import { isPublicMemoSharePagePath, renderPublicMemoSharePage } from "./share-page";
 import { registerMemoShareRoutes, registerPublicShareRoutes } from "./share-routes";
+import { registerInternalShareRoutes } from "./internal-share-routes";
 import { registerPublicTableFormRoutes, registerTableFormRoutes } from "./table-form-routes";
 import { registerPublicPendingResourceRoutes } from "./pending-resource-routes";
 import {
@@ -159,7 +163,6 @@ import {
 // Compatibility aliases keep the existing SQL-heavy implementation small
 // while routing its dependency through the platform-neutral contract above.
 // New code should use DatabaseAdapter directly.
-type D1Database = DatabaseAdapter;
 type D1PreparedStatement = PreparedStatementAdapter;
 
 const DEMO_RESET_LEASE_MS = 5 * 60 * 1000;
@@ -175,24 +178,61 @@ const API_CORS_ORIGINS = [
   "edgeever-app://app",
 ];
 
+const applyApiCors = (allowHeaders: string[], allowMethods: string[], exposeHeaders: string[] = []) => {
+  const preflight = cors({
+    origin: API_CORS_ORIGINS,
+    allowHeaders,
+    allowMethods,
+    ...(exposeHeaders.length > 0 ? { exposeHeaders } : {}),
+    credentials: true,
+  });
+  return async (c: AppContext, next: () => Promise<void>) => {
+    if (c.req.method === "OPTIONS") {
+      return preflight(c, next);
+    }
+    // Apply CORS headers after next() directly on c.res.headers so Hono does not
+    // clone Blob/Bun.file responses via `new Response(res.body, res)`, which in
+    // Bun converts range slices into chunked streams and drops Content-Length.
+    await next();
+    const requestOrigin = c.req.header("origin") || "";
+    const applyHeaders = (headers: Headers) => {
+      if (API_CORS_ORIGINS.includes(requestOrigin)) {
+        headers.set("Access-Control-Allow-Origin", requestOrigin);
+        if (exposeHeaders.length > 0) {
+          headers.set("Access-Control-Expose-Headers", exposeHeaders.join(", "));
+        }
+      }
+      headers.set("Access-Control-Allow-Credentials", "true");
+      const existingVary = headers.get("Vary");
+      const varyTokens = existingVary ? existingVary.split(",").map((part) => part.trim().toLowerCase()) : [];
+      if (!varyTokens.includes("origin")) {
+        headers.append("Vary", "Origin");
+      }
+    };
+    try {
+      applyHeaders(c.res.headers);
+    } catch {
+      c.res = new Response(c.res.body, c.res);
+      applyHeaders(c.res.headers);
+    }
+  };
+};
+
 app.use(
   "/api/*",
-  cors({
-    origin: API_CORS_ORIGINS,
-    allowHeaders: ["Content-Type", "Authorization", "x-edgeever-import-context"],
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    credentials: true,
-  })
+  applyApiCors(
+    ["Content-Type", "Authorization", "x-edgeever-import-context"],
+    ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    ["X-EdgeEver-Community-Registry-Signature"],
+  ),
 );
 
 app.use(
   "/mcp",
-  cors({
-    origin: API_CORS_ORIGINS,
-    allowHeaders: ["Content-Type", "Authorization"],
-    allowMethods: ["GET", "POST", "OPTIONS"],
-    credentials: true,
-  })
+  applyApiCors(
+    ["Content-Type", "Authorization"],
+    ["GET", "POST", "OPTIONS"],
+  ),
 );
 
 // Every anonymous share/form response, including errors, stays out of search
@@ -277,11 +317,11 @@ app.get("/api/health", async (c) => {
 // Reachability probe only. Not an API catalog. Agents should use MCP.
 app.get("/api/openapi.json", (c) => c.json(apiProbe));
 
-registerPublicShareRoutes(app);
-registerPublicNotebookShareRoutes(app);
-registerPublicTableFormRoutes(app);
+registerPublicShareRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
+registerPublicNotebookShareRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
+registerPublicTableFormRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerPublicPendingResourceRoutes(app);
-registerPublicPublishImageRoutes(app);
+registerPublicPublishImageRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 
 registerAuthRoutes(app, {
   authenticateRequest: (...args) => authenticateRequest(...args),
@@ -383,10 +423,12 @@ registerTagRoutes(app);
 registerPosterRenderRoutes(app);
 registerPluginDistributionRoutes(app);
 registerScheduledTaskRoutes(app);
+registerConnectorRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerWorkspaceExtensionRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerMemoShareRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
-registerNotebookShareRoutes(app);
-registerTableFormRoutes(app);
+registerInternalShareRoutes(app);
+registerNotebookShareRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
+registerTableFormRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerTemplateRoutes(app, {
   createMemoRecord: (...args) => createMemoRecord(...args),
   getMemoDetail: (...args) => getMemoDetail(...args),
@@ -427,7 +469,7 @@ registerMcpRoutes(app, {
 });
 
 
-registerPublishImageRoutes(app);
+registerPublishImageRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerResourceRoutes(app, {
   clampNumber: (...args) => clampNumber(...args),
   createAttachmentResource: (...args) => createAttachmentResource(...args),
@@ -435,6 +477,7 @@ registerResourceRoutes(app, {
   getMemoDetail: (...args) => getMemoDetail(...args),
   getResourceRow: (...args) => getResourceRow(...args),
   initiateResourceUpload: (...args) => initiateResourceUpload(...args),
+  getResourceUploadStatus: (...args) => getResourceUploadStatus(...args),
   uploadResourcePart: (...args) => uploadResourcePart(...args),
   completeResourceUpload: (...args) => completeResourceUpload(...args),
   abortResourceUpload: (...args) => abortResourceUpload(...args),
@@ -516,13 +559,19 @@ const worker = {
       const { pathname } = new URL(request.url);
       const loadAppShell = () => env.ASSETS.fetch(new Request(new URL("/", request.url), { method: "GET" }));
       if (isNotebookSitePagePath(pathname)) {
-        return (await renderNotebookSitePage(request, createCloudflareStorageAdapter(env).db, loadAppShell))!;
+        return (await renderNotebookSitePage(request, createCloudflareStorageAdapter(env).db, loadAppShell, { demoMode: isDemoModeEnabled(env.EDGE_EVER_DEMO_MODE) }))!;
       }
       // `/share/*` runs the worker first. Unknown share paths still fall through
       // to the asset shell so a typo does not become a JSON 404.
       if (pathname.startsWith("/share/")) {
         if (isPublicMemoSharePagePath(pathname)) {
-          const page = await renderPublicMemoSharePage(request, createCloudflareStorageAdapter(env).db, loadAppShell, readSharedMemoMarkdown);
+          const page = await renderPublicMemoSharePage(
+            request,
+            createCloudflareStorageAdapter(env).db,
+            loadAppShell,
+            readSharedMemoMarkdown,
+            { demoMode: isDemoModeEnabled(env.EDGE_EVER_DEMO_MODE) },
+          );
           if (page) return page;
         }
         return env.ASSETS.fetch(request);
@@ -548,6 +597,9 @@ const worker = {
 
     if (controller.cron === "*/5 * * * *") {
       ctx.waitUntil(runOnlineTableMigration(runtimeEnv.storage.db, 4, D1_MIGRATION_DAILY_ALLOWANCE));
+      ctx.waitUntil(backfillSearchDocumentsBatch(runtimeEnv.storage.db).catch((error) => {
+        console.warn("[search] scheduled segmentation backfill failed", error);
+      }));
     }
     if (!isDemoMode(runtimeEnv) || controller.cron !== (env.EDGE_EVER_DEMO_RESET_CRON || "0 19 * * *")) {
       return;
@@ -989,27 +1041,7 @@ const ensureDemoSeed = async (
   }
 };
 
-export const acquireMaintenanceLease = async (
-  db: D1Database,
-  name: string,
-  leaseMs: number,
-) => {
-  const ownerId = createId("lease");
-  const acquiredAt = isoNow();
-  const expiresAt = new Date(Date.now() + leaseMs).toISOString();
-  const acquired = await db.prepare(
-    `INSERT INTO maintenance_leases (name, owner_id, acquired_at, expires_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(name) DO UPDATE SET
-       owner_id = excluded.owner_id,
-       acquired_at = excluded.acquired_at,
-       expires_at = excluded.expires_at
-     WHERE maintenance_leases.expires_at <= excluded.acquired_at
-     RETURNING owner_id`,
-  ).bind(name, ownerId, acquiredAt, expiresAt).first<{ owner_id: string }>();
-
-  return acquired?.owner_id === ownerId ? ownerId : null;
-};
+export { acquireMaintenanceLease };
 
 const resetDemoData = async (
   env: Bindings,
@@ -1034,9 +1066,17 @@ const resetDemoData = async (
       `SELECT object_key, storage_config_id FROM pending_resources WHERE storage_config_id IS NOT NULL`,
     ).all<{ object_key: string; storage_config_id: string }>();
     await deleteStoredObjects(env, pendingRows.results);
+    const publishImageRows = await db.prepare(
+      `SELECT object_key, storage_config_id FROM publish_images`,
+    ).all<{ object_key: string; storage_config_id: string }>();
+    await deleteStoredObjects(env, publishImageRows.results);
 
     const resetStatements: D1PreparedStatement[] = [
       ...await dropSavedIndexesForMemos(db, "1"),
+      db.prepare(`DELETE FROM publish_images`),
+      db.prepare(`DELETE FROM table_forms`),
+      db.prepare(`DELETE FROM memo_shares`),
+      db.prepare(`DELETE FROM notebook_shares`),
       db.prepare(`DELETE FROM pending_resources`),
       db.prepare(`DELETE FROM mobile_sync_changes`),
       db.prepare(`DELETE FROM memo_search_documents`),
